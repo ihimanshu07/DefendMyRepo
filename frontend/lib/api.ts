@@ -6,7 +6,13 @@
  * written into the page.
  */
 
-const BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
+// A trailing slash here would produce "https://api.example.com//api/health".
+// Vercel answers a double slash with a 308 redirect, and a browser refuses to
+// follow a redirect on a CORS preflight, so every request would fail with an
+// error that says nothing about the real cause. Strip it instead.
+const BASE_URL = (
+  process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000"
+).replace(/\/+$/, "");
 
 export const OWN_KEY_STORAGE = "dmr-gemini-key";
 

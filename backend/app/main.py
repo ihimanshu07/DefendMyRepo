@@ -61,6 +61,24 @@ async def app_error_handler(request: Request, exc: AppError) -> JSONResponse:
     return JSONResponse(status_code=exc.status, content=exc.to_dict())
 
 
+def _cors_headers(request: Request) -> dict[str, str]:
+    """The CORS headers Starlette would have added, for a response it cannot.
+
+    An unhandled exception is turned into a response by Starlette's server
+    error layer, which sits *outside* CORSMiddleware, so that one response
+    goes out with no Access-Control-Allow-Origin. The browser then reports a
+    CORS failure and throws the body away, hiding the real error from the
+    very person trying to debug it. Every other response is unaffected.
+    """
+    origin = request.headers.get("origin")
+    if origin and origin.rstrip("/") in get_settings().allowed_origins:
+        return {
+            "Access-Control-Allow-Origin": origin,
+            "Vary": "Origin",
+        }
+    return {}
+
+
 @app.exception_handler(Exception)
 async def unhandled_handler(request: Request, exc: Exception) -> JSONResponse:
     logger.exception("unhandled error on %s", request.url.path)
@@ -69,7 +87,12 @@ async def unhandled_handler(request: Request, exc: Exception) -> JSONResponse:
         content={
             "code": "internal_error",
             "message": "Something went wrong on our side. Please try again in a moment.",
+            # The exception's class name, and nothing else: no message, no
+            # stack, no file paths. Enough to tell a database problem from a
+            # network one without publishing anything about the server.
+            "detail": type(exc).__name__,
         },
+        headers=_cors_headers(request),
     )
 
 

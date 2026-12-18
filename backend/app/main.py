@@ -26,7 +26,7 @@ from sqlalchemy import select
 from .config import get_settings
 from .db import (
     Interview, QuestionSet, count_ai_interviews_today, find_question_set,
-    hash_visitor, init_db, new_interview_id, session_scope,
+    get_engine, hash_visitor, init_db, new_interview_id, session_scope,
 )
 from .errors import (
     AiNotConfigured, AppError, DailyLimitReached, InterviewNotFound,
@@ -182,16 +182,23 @@ async def health() -> dict[str, Any]:
     # place are different failures: a missing table still answers SELECT 1
     # happily and then breaks the first interview instead.
     database = "ok"
+    engine_name = "unknown"
     try:
+        engine_name = get_engine().dialect.name
         with session_scope() as session:
             session.execute(select(QuestionSet.id).limit(1)).first()
     except Exception as exc:  # noqa: BLE001 - reporting, not handling
         database = f"unavailable ({type(exc).__name__})"
         logger.exception("health check could not read the question_sets table")
 
+    # Which engine, by name only — never the URL, which holds a password.
+    # Without DATABASE_URL the app quietly falls back to SQLite, which reads
+    # happily from a read-only filesystem and only fails on the first write,
+    # a long way from the cause. Saying so here makes that obvious at a glance.
     return {
         "status": "ok" if database == "ok" else "degraded",
         "database": database,
+        "database_engine": engine_name,
         "ai_available": settings.ai_available,
         "model": settings.gemini_model if settings.ai_available else None,
     }

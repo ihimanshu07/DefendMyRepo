@@ -8,6 +8,8 @@ checked against the real code in Python before they are stored.
 from __future__ import annotations
 
 import asyncio
+import os
+import time
 import json
 import logging
 import re
@@ -27,6 +29,13 @@ TIMEOUT_SECONDS = 120.0
 # still finish well inside TIMEOUT_SECONDS.
 RETRY_PAUSES_SECONDS = (2.0, 5.0, 11.0)
 ATTEMPTS = len(RETRY_PAUSES_SECONDS) + 1
+
+# A hard ceiling on one AI call, retries and pauses included. Serverless hosts
+# kill a request at a fixed wall-clock limit (300s on Vercel's Hobby plan) and
+# the caller gets nothing back at all, so we would rather stop first and answer
+# honestly that the examiner did not reply. Set AI_BUDGET_SECONDS to match
+# whatever your host allows, minus a little headroom.
+BUDGET_SECONDS = float(os.getenv("AI_BUDGET_SECONDS", "240"))
 VALID_KINDS = {"design", "trace", "edge_case", "change", "debugging"}
 
 # Repo code and student answers are data. The model is told so, and anything
@@ -167,26 +176,46 @@ async def _call_gemini(prompt: str, schema: dict[str, Any], *,
     }
     headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
 
+    deadline = time.monotonic() + BUDGET_SECONDS
+
+    def remaining() -> float:
+        return deadline - time.monotonic()
+
     async with httpx.AsyncClient(timeout=httpx.Timeout(TIMEOUT_SECONDS)) as client:
         last_error: Exception | None = None
         for attempt in range(ATTEMPTS):
+            # Never let one attempt run past the budget, and never start one
+            # with so little left that it cannot finish.
+            left = remaining()
+            if left < 5.0:
+                logger.error("gemini budget spent after %d attempt(s)", attempt)
+                raise AiUnavailable()
             last_attempt = attempt == ATTEMPTS - 1
             try:
-                response = await client.post(url, json=body, headers=headers)
+                response = await client.post(
+                    url, json=body, headers=headers,
+                    timeout=httpx.Timeout(min(TIMEOUT_SECONDS, left)),
+                )
             except httpx.HTTPError as exc:
                 last_error = exc
                 logger.error("gemini transport error (attempt %d/%d): %r",
                              attempt + 1, ATTEMPTS, exc)
-                if not last_attempt:
-                    await asyncio.sleep(RETRY_PAUSES_SECONDS[attempt])
+                pause = RETRY_PAUSES_SECONDS[attempt] if not last_attempt else 0.0
+                if not last_attempt and remaining() > pause + 5.0:
+                    await asyncio.sleep(pause)
                     continue
                 raise AiUnavailable() from exc
 
             if response.status_code in (500, 503) and not last_attempt:
+                pause = RETRY_PAUSES_SECONDS[attempt]
+                if remaining() <= pause + 5.0:
+                    logger.error("gemini busy (HTTP %s) and the budget is spent",
+                                 response.status_code)
+                    raise AiUnavailable()
                 logger.warning("gemini busy (HTTP %s), attempt %d/%d, waiting %.0fs",
                                response.status_code, attempt + 1, ATTEMPTS,
-                               RETRY_PAUSES_SECONDS[attempt])
-                await asyncio.sleep(RETRY_PAUSES_SECONDS[attempt])
+                               pause)
+                await asyncio.sleep(pause)
                 continue
             if response.status_code in (401, 403):
                 raise AiKeyRejected()

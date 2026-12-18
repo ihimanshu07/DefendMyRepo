@@ -763,3 +763,31 @@ def test_allowed_origins_tolerate_trailing_slashes(monkeypatch):
         "https://defendmyrepo.vercel.app",
         "http://localhost:3000",
     ]
+
+
+@pytest.mark.asyncio
+async def test_ai_call_gives_up_inside_its_budget(monkeypatch):
+    """A serverless host kills the request at a fixed wall clock, so the
+    retry loop must stop first rather than be cut off with nothing to say."""
+    import httpx
+    import respx
+
+    from app import ai
+    from app.errors import AiUnavailable
+
+    monkeypatch.setattr(ai, "BUDGET_SECONDS", 1.0)
+
+    with respx.mock:
+        route = respx.post(
+            "https://generativelanguage.googleapis.com/v1beta/models/"
+            "test-model:generateContent"
+        ).mock(return_value=httpx.Response(503, json={"error": "busy"}))
+
+        with pytest.raises(AiUnavailable):
+            await ai._call_gemini(
+                "prompt", {"type": "object"},
+                api_key="k", model="test-model",
+            )
+
+    # With a one second budget it must not have burned all four attempts.
+    assert route.call_count < ai.ATTEMPTS

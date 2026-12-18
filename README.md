@@ -129,7 +129,7 @@ You need Python 3.12 or newer and Node 20 or newer.
 cd backend
 python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt   # app + pytest
 cp .env.example .env
 ```
 

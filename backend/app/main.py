@@ -21,6 +21,8 @@ from .ai import mark_answers, write_questions
 from .analyzer import (
     MIN_FUNCTIONS_FOR_INTERVIEW, FunctionInfo, analyze_files, pick_functions, repo_stats,
 )
+from sqlalchemy import select
+
 from .config import get_settings
 from .db import (
     Interview, QuestionSet, count_ai_interviews_today, find_question_set,
@@ -147,8 +149,23 @@ def _interview_payload(interview: Interview) -> dict[str, Any]:
 @app.get("/api/health")
 async def health() -> dict[str, Any]:
     settings = get_settings()
+
+    # Whether the database answers at all. Without this a misconfigured
+    # DATABASE_URL shows up only as a 500 on the first real interview, with
+    # nothing to say which of the moving parts is wrong. The reason is the
+    # exception's class name only: a connection string holds a password, and
+    # the message quoting it would put it in a public response.
+    database = "ok"
+    try:
+        with session_scope() as session:
+            session.execute(select(1))
+    except Exception as exc:  # noqa: BLE001 - reporting, not handling
+        database = f"unavailable ({type(exc).__name__})"
+        logger.exception("health check could not reach the database")
+
     return {
-        "status": "ok",
+        "status": "ok" if database == "ok" else "degraded",
+        "database": database,
         "ai_available": settings.ai_available,
         "model": settings.gemini_model if settings.ai_available else None,
     }

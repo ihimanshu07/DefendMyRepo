@@ -749,3 +749,17 @@ def test_daily_limit_follows_the_setting(client, monkeypatch):
     assert blocked.status_code == 429
     assert "your 3 AI interviews" in blocked.json()["message"]
     get_settings.cache_clear()
+
+
+def test_allowed_origins_tolerate_trailing_slashes(monkeypatch):
+    """A browser never sends a trailing slash, so one here must not block it."""
+    from app.config import Settings
+
+    monkeypatch.setenv(
+        "ALLOWED_ORIGINS",
+        "https://defendmyrepo.vercel.app/, http://localhost:3000 ,",
+    )
+    assert Settings().allowed_origins == [
+        "https://defendmyrepo.vercel.app",
+        "http://localhost:3000",
+    ]

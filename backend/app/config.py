@@ -28,10 +28,13 @@ class Settings:
         self.github_token: str | None = os.getenv("GITHUB_TOKEN") or None
         self.gemini_api_key: str | None = os.getenv("GEMINI_API_KEY") or None
         self.gemini_model: str = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+        # A browser sends "https://site.com" as its Origin, never with a
+        # trailing slash, so one pasted into this variable would silently
+        # block every request. Strip it rather than let that happen.
         self.allowed_origins: list[str] = [
-            o.strip()
+            o.strip().rstrip("/")
             for o in os.getenv("ALLOWED_ORIGINS", "http://localhost:3000").split(",")
-            if o.strip()
+            if o.strip().rstrip("/")
         ]
         # Used to salt visitor IP hashes. Generated per process if unset, which
         # means rate limits reset on restart but no raw IP is ever stored.

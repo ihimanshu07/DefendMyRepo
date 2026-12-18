@@ -155,13 +155,16 @@ async def health() -> dict[str, Any]:
     # nothing to say which of the moving parts is wrong. The reason is the
     # exception's class name only: a connection string holds a password, and
     # the message quoting it would put it in a public response.
+    # Query a real table, not SELECT 1. Connecting and having the schema in
+    # place are different failures: a missing table still answers SELECT 1
+    # happily and then breaks the first interview instead.
     database = "ok"
     try:
         with session_scope() as session:
-            session.execute(select(1))
+            session.execute(select(QuestionSet.id).limit(1)).first()
     except Exception as exc:  # noqa: BLE001 - reporting, not handling
         database = f"unavailable ({type(exc).__name__})"
-        logger.exception("health check could not reach the database")
+        logger.exception("health check could not read the question_sets table")
 
     return {
         "status": "ok" if database == "ok" else "degraded",

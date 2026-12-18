@@ -1,0 +1,52 @@
+# Render blueprint for the DefendMyRepo API.
+#
+# The frontend is not here: it goes on Vercel, which is free for this.
+# The database is not here either: Render's own free Postgres expires, so the
+# README points at Neon instead, which does not.
+
+services:
+  - type: web
+    name: defendmyrepo-api
+    runtime: python
+    plan: free
+    region: oregon
+    rootDir: backend
+    buildCommand: pip install --upgrade pip && pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.7"
+
+      # Paste your Neon or Supabase connection string here, in the Render
+      # dashboard. postgres:// and postgresql:// links are both accepted and
+      # converted to postgresql+psycopg:// automatically.
+      - key: DATABASE_URL
+        sync: false
+
+      # Your Gemini key. Leave it unset and the app still runs, in practice
+      # mode only. Get one free at https://aistudio.google.com/apikey
+      - key: GEMINI_API_KEY
+        sync: false
+
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+
+      # Optional. Without it GitHub allows 60 requests an hour from this
+      # server, shared by everyone using it. With it, 5000.
+      - key: GITHUB_TOKEN
+        sync: false
+
+      # Your Vercel URL. Comma separated, no trailing slash. The browser
+      # cannot call this API from anywhere else.
+      - key: ALLOWED_ORIGINS
+        sync: false
+
+      # Salts the hashes of visitor IP addresses. Render generates one for
+      # you; changing it later just resets everyone's daily count.
+      - key: IP_SALT
+        generateValue: true
+
+      - key: DAILY_AI_INTERVIEWS
+        value: "10"
